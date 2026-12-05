@@ -297,7 +297,7 @@ def test_all_five_non_lighting_equipment_expand_to_valid_calculation_json():
 
     fan = expanded["VentilationUnit"]["基準設定仕様_換気_0001"]
     assert fan["FanAirVolume"] == 40.5 * 33.28
-    assert fan["MoterRatedPower"] == 0.010125 * 33.28
+    assert fan["MoterRatedPower"] == 0.337  # 0.010125 kW/m2 × 33.28 m2 を0.001 kW単位に丸める。
     assert expanded["VentilationRoom"]["1F_便所1"]["VentilationUnitRef"]["基準設定仕様_換気_0001"]["UnitType"] == "排気"
 
     hotwater = expanded["HotwaterSupplySystems"]["基準設定仕様_給湯_0001"]
@@ -352,7 +352,7 @@ def test_excel_markers_use_common_expansion(tmp_path):
     fan = parsed.data["VentilationUnit"]["基準設定仕様_換気_0001"]
     room_area = parsed.data["Rooms"]["1F_便所1"]["roomArea"]
     assert fan["FanAirVolume"] == 40.5 * room_area
-    assert fan["MoterRatedPower"] == 0.010125 * room_area
+    assert fan["MoterRatedPower"] == 0.337
     assert "基準設定仕様_給湯_0001" in parsed.data["HotwaterSupplySystems"]
     assert any(
         elevator["ElevatorName"].startswith("基準設定仕様_昇降機_")

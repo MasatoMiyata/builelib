@@ -597,7 +597,7 @@ def _expand_equipment(result, database, request, used_names, next_ids):
         # 単位面積あたりの風量・軸動力に、対象室の床面積を掛けて1台の送風機を作る。
         result.setdefault("VentilationUnit", {})[name] = {
             "Number": 1, "FanAirVolume": air_volume * area,
-            "MoterRatedPower": motor_power * area, "PowerConsumption": None,
+            "MoterRatedPower": round(motor_power * area, 3), "PowerConsumption": None,
             "HighEfficiencyMotor": "無", "Inverter": "無", "AirVolumeControl": "無",
             "VentilationRoomType": None, "AC_CoolingCapacity": None,
             "AC_RefEfficiency": None, "AC_PumpPower": None, "Info": None,
