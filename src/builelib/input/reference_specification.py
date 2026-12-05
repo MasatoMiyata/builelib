@@ -20,6 +20,11 @@ REQUESTS_KEY = "ReferenceSpecificationRequests"
 # 基準設定仕様データベース（JSONファイル）
 _DATABASE_PATH = Path(__file__).resolve().parents[1] / "database" / "common_reference_specification.json"
 _HEAT_SOURCE_PATH = Path(__file__).resolve().parents[1] / "database" / "ac_heat_source_performance.json"
+# 建築研究所「基準一次エネルギー消費量の算定根拠」表3.1.14・17・20・23の空冷HPとEHP。
+_REFERENCE_COOLING_COP = {
+    "ウォータチリングユニット(空冷式)": 3.24,
+    "パッケージエアコンディショナ(空冷式)": 3.24,
+}
 _LIGHTING_POWER_KEY = "基準設定消費電力 [W/m2]"
 _REQUEST_FIELDS = {
     "照明": {"room"},
@@ -253,7 +258,6 @@ def _heat_source_unit(record, mode, ordinal, area):
     label = "冷熱" if mode == "冷房" else "温熱"
     kind = _required_text(record, f"熱源種類（{label}{ordinal}台目）")
     capacity = _required_number(record, f"床面積あたりの熱源容量（{label}{ordinal}台目）") * area
-    main_energy = _required_number(record, f"床面積あたりの主機定格エネルギー消費量（{label}{ordinal}台目）") * area
     sub_power = _required_number(record, f"床面積あたりの補機定格消費電力（{label}{ordinal}台目）") * area
     wtf = _required_number(record, f"一次ポンプWTF（{label}{ordinal}台目）")
     performance = _heat_source_performance().get(kind)
@@ -262,6 +266,14 @@ def _heat_source_unit(record, mode, ordinal, area):
     fuel = performance.get("冷房時の特性" if mode == "冷房" else "暖房時の特性", {}).get("燃料種類")
     if not fuel:
         raise ReferenceSpecificationError(f"熱源機種「{kind}」の{mode}時の燃料種類がありません。")
+    cop = _REFERENCE_COOLING_COP.get(kind) if mode == "冷房" and fuel == "電力" else None
+    if cop is not None:
+        # 面積当たりの主機電力の丸めを引き継がず、1台分の定格冷却能力から求める。
+        main_energy = capacity / cop
+    else:
+        main_energy = _required_number(
+            record, f"床面積あたりの主機定格エネルギー消費量（{label}{ordinal}台目）"
+        ) * area
     # H28表では主機の「エネルギー消費量」が一つの数値になっている。
     # 計算用JSONでは電力と燃料が別欄なので、既存の熱源機種DBで燃料を調べて振り分ける。
     return {

@@ -499,7 +499,13 @@ def test_one_ahu_generates_heat_sources_and_pumps():
     assert ahu["AirHandlingUnit"][0]["isAirHeatExchanger"] == "全熱交換器あり・様式2-9記載無し"
     cooling = data["HeatsourceSystem"][ahu["HeatSource_cooling"]]["冷房"]["Heatsource"]
     assert len(cooling) == 2
-    assert cooling[0]["HeatsourceRatedCapacity"] == pytest.approx(7.3)
+    for unit in cooling:
+        assert unit["HeatsourceRatedCapacity"] == pytest.approx(7.3)
+        assert unit["HeatsourceRatedPowerConsumption"] == pytest.approx(7.3 / 3.24)
+        assert unit["PrimaryPumpPowerConsumption"] == pytest.approx(7.3 / 44)
+
+    heating = data["HeatsourceSystem"][ahu["HeatSource_heating"]]["暖房"]["Heatsource"]
+    assert heating[0]["HeatsourceRatedPowerConsumption"] == pytest.approx(2.3)
     pumps = data["SecondaryPumpSystem"][ahu["Pump_cooling"]]["冷房"]["SecondaryPump"]
     assert len(pumps) == 2
     assert sum(p["RatedPowerConsumption"] for p in pumps) == pytest.approx(14.6 / 22)
@@ -557,6 +563,9 @@ def test_no_pump_and_partial_zone_marker():
     )
     assert errors == []
     ahu = next(iter(no_pump["AirHandlingSystem"].values()))
+    cooling = no_pump["HeatsourceSystem"][ahu["HeatSource_cooling"]]["冷房"]["Heatsource"][0]
+    assert cooling["HeatsourceType"] == "パッケージエアコンディショナ(空冷式)"
+    assert cooling["HeatsourceRatedPowerConsumption"] == pytest.approx(22.3 / 3.24)
     assert ahu["Pump_cooling"] is None
     assert ahu["Pump_heating"] is None
     assert no_pump.get("SecondaryPumpSystem", {}) == {}
