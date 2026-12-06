@@ -511,6 +511,20 @@ def test_one_ahu_generates_heat_sources_and_pumps():
     assert sum(p["RatedPowerConsumption"] for p in pumps) == pytest.approx(14.6 / 22)
 
 
+def test_heat_source_keeps_registered_second_unit_without_staging():
+    data, errors = expand_reference_specifications(
+        _ac_zone_input("学校等", "小中学校の教室", area=100, region="6")
+    )
+    assert errors == []
+
+    ahu = next(iter(data["AirHandlingSystem"].values()))
+    cooling = data["HeatsourceSystem"][ahu["HeatSource_cooling"]]["冷房"]
+    heating = data["HeatsourceSystem"][ahu["HeatSource_heating"]]["暖房"]
+    assert cooling["isStagingControl"] == heating["isStagingControl"] == "無"
+    assert [unit["HeatsourceRatedCapacity"] for unit in cooling["Heatsource"]] == pytest.approx([9.7, 9.7])
+    assert [unit["HeatsourceRatedCapacity"] for unit in heating["Heatsource"]] == pytest.approx([9.2, 9.2])
+
+
 def test_two_ahu_groups_use_room_and_outdoor_area_factors():
     data, errors = expand_reference_specifications(_ac_zone_input("ホテル等", "客室"))
     assert errors == []

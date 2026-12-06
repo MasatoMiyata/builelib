@@ -302,9 +302,9 @@ def _heat_source_group(record, mode, area):
     label = "冷熱" if mode == "冷房" else "温熱"
     staging = _required_text(record, f"台数制御（{label}）")
     units = [_heat_source_unit(record, mode, 1, area)]
-    # H28表で2台目の機種がnullなら、台数制御が有でも2台目は存在しない。
+    # 台数制御の有無と設置台数は別なので、登録されている2台目も生成する。
     second = record.get(f"熱源種類（{label}2台目）")
-    if staging == "有" and second not in (None, "", "NaN"):
+    if second not in (None, "", "NaN"):
         units.append(_heat_source_unit(record, mode, 2, area))
     return {
         mode: {
