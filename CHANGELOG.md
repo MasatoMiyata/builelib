@@ -1,5 +1,25 @@
 # 更新履歴 / Changelog
 
+## Ver.2.3.6（2026.12）
+
+### 機能追加・変更
+
+- WEBPRO Ver.3.11の機械換気設備入力シートに対応しました。様式3-1の「基準設定仕様の設定」と様式3-3の追加列を読み込めます。従来の様式も引き続き利用できます。
+
+### 不具合修正・入力検証の改善
+
+- 英語版で、学校等の室用途 `Dormitory room` が読み込めない問題を修正しました。
+- 空調・換気・照明・給湯・昇降機の設備別BEIが、二重の切り上げで0.01大きくなる場合がある不具合を修正しました。
+
+### New features and changes
+
+- Added support for WEBPRO Ver.3.11 mechanical ventilation input sheets, including the reference specification setting in Form 3-1 and the additional column in Form 3-3. Earlier sheet formats remain supported.
+
+### Bug fixes and input validation improvements
+
+- Fixed an issue that prevented Builelib from reading the English room type `Dormitory room` for school buildings.
+- Fixed an issue where rounding up twice could increase the reported BEI by 0.01 for air conditioning, ventilation, lighting, hot water supply, and elevators.
+
 ## Ver.2.3.5（2026.11）
 
 ### 機能追加・変更
