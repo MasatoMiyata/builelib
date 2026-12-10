@@ -361,6 +361,34 @@ def test_excel_markers_use_common_expansion(tmp_path):
     )
 
 
+def test_excel_ventilation_reference_setting_works_without_equipment_name(tmp_path):
+    path = _workbook(tmp_path, [("R1", "事務所等", "便所", 33.28)], [])
+    workbook = load_workbook(path)
+    form = workbook.create_sheet("3-1) 換気対象室")
+    form["A1"] = "様式 3-1. (換気)換気対象室 Rev.2"
+    form["F6"] = "基準設定仕様の設定"
+    form["G6"] = "名称"
+    form["H6"] = "種類"
+    form["I6"] = "備考"
+    form["A11"], form["B11"], form["F11"] = "1F", "R1", "設定する"
+    form["I11"] = "基準値で評価"
+    path = tmp_path / "ventilation_reference.xlsx"
+    workbook.save(path)
+
+    raw, validation = make_jsondata_from_Ver2_sheet(str(path))
+    assert validation["error"] == []
+    expanded, errors = expand_reference_specifications(raw)
+
+    assert errors == []
+    fan_name = "基準設定仕様_換気_0001"
+    fan = expanded["VentilationUnit"][fan_name]
+    assert fan["FanAirVolume"] == pytest.approx(40.5 * 33.28)
+    assert fan["MoterRatedPower"] == 0.337
+    assert expanded["VentilationRoom"]["1F_R1"]["VentilationUnitRef"] == {
+        fan_name: {"UnitType": "排気", "Info": "基準値で評価"}
+    }
+
+
 @pytest.mark.parametrize("window_name", ["G1", "基準設定仕様"])
 def test_excel_window_area_checked_during_sheet_reading(tmp_path, window_name):
     from builelib.input.make_inputdata import make_jsondata_from_Ver2_sheet

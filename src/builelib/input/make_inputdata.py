@@ -44,9 +44,9 @@ _FORM_SHEET_ALIASES = {
     "F2-5": ("F2-5", "2-5) 熱源"),
     "F2-6": ("F2-6", "2-6) 2次ﾎﾟﾝﾌﾟ"),
     "F2-7": ("F2-7", "2-7) 空調機"),
-    "F3-1": ("F3-1", "3-1) 換気室"),
+    "F3-1": ("F3-1", "3-1) 換気対象室", "3-1) 換気室"),
     "F3-2": ("F3-2", "3-2) 換気送風機"),
-    "F3-3": ("F3-3", "3-3) 換気空調機"),
+    "F3-3": ("F3-3", "3-3) 換気代替空調機", "3-3) 換気空調機"),
     "F4": ("F4", "4) 照明"),
     "F5-1": ("F5-1", "5-1) 給湯室"),
     "F5-2": ("F5-2", "5-2) 給湯機器"),
@@ -3030,89 +3030,72 @@ def make_jsondata_from_Ver2_sheet(inputfileName):
     # 様式3-1 換気対象室入力シート の読み込み
     #----------------------------------
     sheet_V1 = _find_form_sheet(wb, "F3-1")
-    if sheet_V1 is not None:
-        
-        # 初期化
+    if sheet_V1 is not None and sheet_V1.nrows > 10:
+        # Ver.3.11ではF列に設定欄が入り、換気種類と備考はH・I列に移った。
+        has_reference_column = _is_sheet_header(sheet_V1.cell_value(5, 5), "基準設定仕様の設定")
+        type_column = 7 if has_reference_column else 5
+        info_column = 8 if has_reference_column else 7
+        name_label = "⑦名称" if has_reference_column else "③換気機器名称"
+        type_label = "⑧種類" if has_reference_column else "②換気種類"
+        info_label = "⑨備考" if has_reference_column else "④備考"
         roomKey = None
 
-        # 行のループ
-        for i in range(10,sheet_V1.nrows):
-
-            # シートから「行」の読み込み
+        for i in range(10, sheet_V1.nrows):
             dataV = sheet_V1.row_values(i)
+            if sheet_V1.cell_type(i, 1) == xlrd.XL_CELL_NUMBER:
+                dataV[1] = str(int(dataV[1]))
 
-            # 数値で入力された室名を文字列に変換
-            if sheet_V1.cell_type(i,1) == xlrd.XL_CELL_NUMBER:
-                dataV[1] = str(int(sheet_V1.cell_value(i,1)))
-
-            # 階と室名が空欄でない場合
-            if (dataV[0] != "") and (dataV[1] != ""):
-
-                # 階＋室をkeyとする
-                roomKey = str(dataV[0]) + '_' + str(dataV[1])
-
+            floor, room_name = dataV[:2]
+            unit_name = dataV[6]
+            if floor != "" and room_name != "":
+                roomKey = f"{floor}_{room_name}"
                 if roomKey not in data["Rooms"]:
+                    validation["error"].append(
+                        f"様式3-1.換気対象室:「①換気対象室」が 様式1.室仕様入力シートで定義されてません（{i + 1}行目「{roomKey}」）。"
+                    )
+                    continue
+                if roomKey in data["VentilationRoom"]:
+                    validation["error"].append(
+                        f"様式3-1.換気対象室:「①換気対象室」に重複があります（{i + 1}行目「{roomKey}」）。"
+                    )
+                    continue
+                data["VentilationRoom"][roomKey] = {"VentilationType": None, "VentilationUnitRef": {}}
+            elif floor != "" or room_name != "" or unit_name == "" or roomKey not in data["VentilationRoom"]:
+                # 機器の追加行は直前の対象室を引き継ぐ。
+                continue
 
-                    validation["error"].append( "様式3-1.換気対象室:「①換気対象室」が 様式1.室仕様入力シートで定義されてません（"+ str(i+1) +"行目「"+ roomKey +"」）。") 
+            row_label = f"様式3-1.換気対象室 {i + 1}行目"
+            reference_setting = dataV[5] if has_reference_column else ""
+            if reference_setting not in ("", "設定する", "設定しない"):
+                validation["error"].append(f"{row_label}:「⑥基準設定仕様の設定」の入力が不正です。")
+            use_reference_setting = reference_setting == "設定する"
+            is_reference = use_reference_setting or (not has_reference_column and unit_name == REFERENCE_MARKER)
+            unit_refs = data["VentilationRoom"][roomKey]["VentilationUnitRef"]
+            if not is_reference:
+                unit_name = check_value(unit_name, f"{row_label}:「{name_label}」", True, None, "文字列")
+                if unit_name in unit_refs:
+                    validation["error"].append(
+                        f"様式3-1.換気対象室: 同一の室において「{name_label}」に重複があります（{i + 1}行目「{roomKey}」）。"
+                    )
+                    continue
 
-                elif roomKey in data["VentilationRoom"]:
-
-                    validation["error"].append( "様式3-1.換気対象室:「①換気対象室」に重複があります（"+ str(i+1) +"行目「"+ roomKey +"」）。") 
-
-                else:
-
-                    unitKey = check_value(dataV[6], "様式3-1.換気対象室 "+ str(i+1) +"行目:「③換気機器名称」", True, None, "文字列", None, None, None)
-
-                    data["VentilationRoom"][roomKey] = {
-                            "VentilationType": None,
-                            "VentilationUnitRef":{
-                                unitKey :{
-                                    "UnitType":
-                                        check_value(_norm(dataV[5], "vt_fan_type"), "様式3-1.換気対象室 "+ str(i+1) +"行目:「②換気種類」", True, None, "文字列", input_options["換気送風機の種類"], None, None),
-                                    "Info":
-                                        check_value(dataV[7], "様式3-1.換気対象室 "+ str(i+1) +"行目:「④備考」", None, None, "文字列", None, None, None),
-                                }
-                            }
-                    }
-
-                    # 基準設定仕様を展開する際に必要となる情報を記録
-                    if unitKey == REFERENCE_MARKER:
-                        # 参照名称を一時的に除き、換気種類を生成要求へ移す。
-                        reference = data["VentilationRoom"][roomKey]["VentilationUnitRef"].pop(unitKey)
-                        reference_requests.append({
-                            "equipment": "換気", "room": roomKey,
-                            "unitType": reference["UnitType"], "info": reference["Info"],
-                            "source": f"{sheet_V1.name} {i+1}行目（換気機器名称）",
-                        })
-
-            # 階と室名が空欄であり、かつ、機器名称に入力がある場合
-            # 上記 if文 内で定義された roomKey をkeyとして、機器を追加する。
-            elif (dataV[0] == "") and (dataV[1] == "") and (dataV[6] != "") and (roomKey in data["VentilationRoom"]):
-
-                unitKey = check_value(dataV[6], "様式3-1.換気対象室 "+ str(i+1) +"行目:「③換気機器名称」", True, None, "文字列", None, None, None)
-
-                if unitKey in data["VentilationRoom"][roomKey]["VentilationUnitRef"]:
-
-                    validation["error"].append( "様式3-1.換気対象室: 同一の室において「③換気機器名称」に重複があります（"+ str(i+1) +"行目「"+ roomKey +"」）。") 
-
-                else:
-
-                    data["VentilationRoom"][roomKey]["VentilationUnitRef"][unitKey]  = {
-                        "UnitType":
-                            check_value(_norm(dataV[5], "vt_fan_type"), "様式3-1.換気対象室 "+ str(i+1) +"行目:「②換気種類」", True, None, "文字列", input_options["換気送風機の種類"], None, None),
-                        "Info":
-                            check_value(dataV[7], "様式3-1.換気対象室 "+ str(i+1) +"行目:「④備考」", None, None, "文字列", None, None, None),
-                    }               
-
-                    # 基準設定仕様を展開する際に必要となる情報を記録
-                    if unitKey == REFERENCE_MARKER:
-                        # 追加行も同じ対象室を参照し、面積はRoomsから取得する。
-                        reference = data["VentilationRoom"][roomKey]["VentilationUnitRef"].pop(unitKey)
-                        reference_requests.append({
-                            "equipment": "換気", "room": roomKey,
-                            "unitType": reference["UnitType"], "info": reference["Info"],
-                            "source": f"{sheet_V1.name} {i+1}行目（換気機器名称）",
-                        })
+            unit_type = _norm(dataV[type_column], "vt_fan_type")
+            if is_reference and unit_type == "":
+                # 種類が空欄の基準設定仕様は仮想の排気送風機として登録する。
+                unit_type = "排気"
+            unit_type = check_value(
+                unit_type, f"{row_label}:「{type_label}」", True, None,
+                "文字列", input_options["換気送風機の種類"],
+            )
+            info = check_value(dataV[info_column], f"{row_label}:「{info_label}」", None, None, "文字列")
+            if is_reference:
+                source_field = "基準設定仕様の設定" if use_reference_setting else "換気機器名称"
+                reference_requests.append({
+                    "equipment": "換気", "room": roomKey, "unitType": unit_type, "info": info,
+                    "source": f"{sheet_V1.name} {i + 1}行目（{source_field}）",
+                })
+            else:
+                unit_refs[unit_name] = {"UnitType": unit_type, "Info": info}
 
     #----------------------------------
     # 様式3-2 換気送風機入力シート の読み込み
@@ -3165,7 +3148,11 @@ def make_jsondata_from_Ver2_sheet(inputfileName):
     # 様式3-3 換気代替空調機入力シート の読み込み
     #----------------------------------
     sheet_V3 = _find_form_sheet(wb, "F3-3")
-    if sheet_V3 is not None:
+    if sheet_V3 is not None and sheet_V3.nrows > 10:
+        has_fan_name_column = (
+            _is_sheet_header(sheet_V3.cell_value(5, 5), "名称")
+            and _is_sheet_header(sheet_V3.cell_value(5, 6), "種類")
+        )
         
         # 初期化
         unitKey = None
@@ -3176,6 +3163,9 @@ def make_jsondata_from_Ver2_sheet(inputfileName):
 
             # シートから「行」の読み込み
             dataV = sheet_V3.row_values(i)
+            if has_fan_name_column:
+                # 任意の送風機名を除いて、共通の列順で読み取る。
+                del dataV[5]
 
             # 換気機器名称が空欄でない場合 unitKey と unitNum をリセット
             if (dataV[0] != ""):
