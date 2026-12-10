@@ -134,6 +134,10 @@ def test_custom_room_type_name_only_normalizes_known_presets(value, expected):
     assert _norm_roomtype(value, "事務所等") == expected
 
 
+def test_school_dormitory_room_uses_registered_room_type():
+    assert _norm_roomtype("Dormitory room", "学校等") == "宿直室"
+
+
 def test_normalize_input_translates_air_conditioning_hours():
     input_data = {
         "SpecialInputData": {
