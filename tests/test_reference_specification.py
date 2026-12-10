@@ -389,6 +389,43 @@ def test_excel_ventilation_reference_setting_works_without_equipment_name(tmp_pa
     }
 
 
+@pytest.mark.parametrize(
+    ("first_setting", "second_setting", "repeat_room_name"),
+    [
+        ("設定する", "設定しない", False),
+        ("設定しない", "設定する", False),
+        ("設定する", "設定しない", True),
+    ],
+)
+def test_excel_ventilation_rejects_conflicting_reference_settings(
+    tmp_path, first_setting, second_setting, repeat_room_name
+):
+    path = _workbook(tmp_path, [("R1", "事務所等", "便所", 33.28)], [])
+    workbook = load_workbook(path)
+    form = workbook.create_sheet("3-1) 換気対象室")
+    form["A1"] = "様式 3-1. (換気)換気対象室 Rev.2"
+    form["F6"], form["G6"], form["H6"], form["I6"] = "基準設定仕様の設定", "名称", "種類", "備考"
+    form["A11"], form["B11"] = "1F", "R1"
+    if repeat_room_name:
+        form["A12"], form["B12"] = "1F", "R1"
+    for row, setting in enumerate((first_setting, second_setting), start=11):
+        form[f"F{row}"] = setting
+        if setting == "設定しない":
+            form[f"G{row}"], form[f"H{row}"] = "EF-1", "排気"
+    fans = workbook.create_sheet("F3-2")
+    fans["G6"] = "備考"
+    fans["A11"], fans["B11"], fans["C11"] = "EF-1", 700, 0.154
+    path = tmp_path / "ventilation_reference_conflict.xlsx"
+    workbook.save(path)
+
+    _, validation = make_jsondata_from_Ver2_sheet(str(path))
+
+    assert validation["error"] == [
+        f"様式3-1.換気対象室の「1F_R1」で「基準設定仕様の設定」が混在しています"
+        f"（11行目「{first_setting}」、12行目「{second_setting}」）。"
+    ]
+
+
 @pytest.mark.parametrize("window_name", ["G1", "基準設定仕様"])
 def test_excel_window_area_checked_during_sheet_reading(tmp_path, window_name):
     from builelib.input.make_inputdata import make_jsondata_from_Ver2_sheet

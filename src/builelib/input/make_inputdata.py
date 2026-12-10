@@ -3039,6 +3039,7 @@ def make_jsondata_from_Ver2_sheet(inputfileName):
         type_label = "⑧種類" if has_reference_column else "②換気種類"
         info_label = "⑨備考" if has_reference_column else "④備考"
         roomKey = None
+        reference_settings_by_room = {}
 
         for i in range(10, sheet_V1.nrows):
             dataV = sheet_V1.row_values(i)
@@ -3047,25 +3048,41 @@ def make_jsondata_from_Ver2_sheet(inputfileName):
 
             floor, room_name = dataV[:2]
             unit_name = dataV[6]
-            if floor != "" and room_name != "":
+            starts_room = floor != "" and room_name != ""
+            if starts_room:
                 roomKey = f"{floor}_{room_name}"
                 if roomKey not in data["Rooms"]:
                     validation["error"].append(
                         f"様式3-1.換気対象室:「①換気対象室」が 様式1.室仕様入力シートで定義されてません（{i + 1}行目「{roomKey}」）。"
                     )
                     continue
+            elif floor != "" or room_name != "" or roomKey not in data["VentilationRoom"]:
+                # 機器の追加行は直前の対象室を引き継ぐ。
+                continue
+
+            reference_setting = dataV[5] if has_reference_column else ""
+            if reference_setting in ("設定する", "設定しない"):
+                first_setting, first_row = reference_settings_by_room.setdefault(
+                    roomKey, (reference_setting, i + 1)
+                )
+                if reference_setting != first_setting:
+                    validation["error"].append(
+                        f"様式3-1.換気対象室の「{roomKey}」で「基準設定仕様の設定」が混在しています"
+                        f"（{first_row}行目「{first_setting}」、{i + 1}行目「{reference_setting}」）。"
+                    )
+                    continue
+
+            if starts_room:
                 if roomKey in data["VentilationRoom"]:
                     validation["error"].append(
                         f"様式3-1.換気対象室:「①換気対象室」に重複があります（{i + 1}行目「{roomKey}」）。"
                     )
                     continue
                 data["VentilationRoom"][roomKey] = {"VentilationType": None, "VentilationUnitRef": {}}
-            elif floor != "" or room_name != "" or unit_name == "" or roomKey not in data["VentilationRoom"]:
-                # 機器の追加行は直前の対象室を引き継ぐ。
+            elif unit_name == "":
                 continue
 
             row_label = f"様式3-1.換気対象室 {i + 1}行目"
-            reference_setting = dataV[5] if has_reference_column else ""
             if reference_setting not in ("", "設定する", "設定しない"):
                 validation["error"].append(f"{row_label}:「⑥基準設定仕様の設定」の入力が不正です。")
             use_reference_setting = reference_setting == "設定する"
