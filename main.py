@@ -16,8 +16,10 @@ from __future__ import annotations
 import json
 import os
 import uuid
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
+from threading import BoundedSemaphore
 from typing import Any
 
 import jsonschema
@@ -50,6 +52,33 @@ SHARED_DATA_DIR = Path(os.environ.get("BUILELIB_DATA_DIR", "/usr/src/data"))
 MAX_REQUEST_BODY_BYTES = int(
     os.environ.get("BUILELIB_MAX_REQUEST_BODY_BYTES", str(30 * 1024 * 1024))
 )
+
+MAX_CONCURRENT_CALCULATIONS = 1
+MAX_WAITING_CALCULATIONS = 1
+CALCULATION_QUEUE_TIMEOUT_SECONDS = 30
+_calculation_slots = BoundedSemaphore(MAX_CONCURRENT_CALCULATIONS)
+_admitted_calculations = BoundedSemaphore(MAX_CONCURRENT_CALCULATIONS + MAX_WAITING_CALCULATIONS)
+
+
+@contextmanager
+def calculation_slot():
+    """Serialize Excel and JSON calculations inside the API process."""
+    busy = HTTPException(
+        status_code=503,
+        detail="計算サービスが混み合っています。時間をおいて再実行してください。",
+        headers={"Retry-After": str(CALCULATION_QUEUE_TIMEOUT_SECONDS)},
+    )
+    if not _admitted_calculations.acquire(blocking=False):
+        raise busy
+    try:
+        if not _calculation_slots.acquire(timeout=CALCULATION_QUEUE_TIMEOUT_SECONDS):
+            raise busy
+        try:
+            yield
+        finally:
+            _calculation_slots.release()
+    finally:
+        _admitted_calculations.release()
 
 # CORS許可元。複数指定する場合はカンマ区切りで設定する。
 CORS_ALLOWED_ORIGINS = [
@@ -240,6 +269,11 @@ def root():
         "version": builelib.__version__,
         "docs": "/docs",
         "status": "running",
+        "calculation_limits": {
+            "max_concurrent": MAX_CONCURRENT_CALCULATIONS,
+            "max_waiting": MAX_WAITING_CALCULATIONS,
+            "queue_timeout_seconds": CALCULATION_QUEUE_TIMEOUT_SECONDS,
+        },
     }
 
 
@@ -250,14 +284,15 @@ def calculate_from_file(file_name: str):
     計算結果をファイル(json, CSV等)に書き出す。
     """
     input_path = _resolve_calculation_file(file_name)
-    try:
-        calculate(str(input_path))
-        return {
-            "status": "ok",
-            "message": f"計算完了。結果ファイルを確認してください: {input_path.name}",
-        }
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"計算エラー: {str(e)}")
+    with calculation_slot():
+        try:
+            calculate(str(input_path))
+        except Exception as exc:
+            raise HTTPException(status_code=500, detail=f"計算エラー: {exc}") from exc
+    return {
+        "status": "ok",
+        "message": f"計算完了。結果ファイルを確認してください: {input_path.name}",
+    }
 
 
 @app.post("/calculate", response_model=CalculateResponse, summary="JSON入力データで計算", tags=["計算"])
@@ -290,10 +325,11 @@ def calculate_from_json_endpoint(inputdata: BuildingInputData):
     # 英語表示値を日本語DBキーに変換（日本語入力はそのまま通過）
     normalize_input(input_dict)
 
-    try:
-        calc_output = calculate_from_json(input_dict)
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"計算エラー: {str(e)}")
+    with calculation_slot():
+        try:
+            calc_output = calculate_from_json(input_dict)
+        except Exception as exc:
+            raise HTTPException(status_code=500, detail=f"計算エラー: {exc}") from exc
 
     return CalculateResponse(
         result=calc_output["result"],

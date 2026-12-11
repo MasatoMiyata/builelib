@@ -147,6 +147,8 @@ Start the local development server:
 uv run uvicorn main:app --reload --host 127.0.0.1 --port 8000
 ```
 
+The Excel and JSON `/calculate` endpoints share one calculation slot. The API admits one waiting calculation for up to 30 seconds and returns HTTP 503 when it cannot admit or start the request. Run a single API process with one Uvicorn worker to apply the limit across both endpoints. The supplied Dockerfile uses this configuration. `GET /` reports the limits in `calculation_limits`.
+
 After the server starts, open the interactive API documentation:
 
 - Swagger UI: <http://127.0.0.1:8000/docs>

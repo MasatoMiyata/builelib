@@ -41,4 +41,4 @@ ENTRYPOINT ["docker-entrypoint.sh"]
 # 書き出したファイルを Apache 側から mv できるようにする
 USER www-data
 
-CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8080"]
+CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8080", "--workers", "1"]

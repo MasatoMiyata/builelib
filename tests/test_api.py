@@ -13,6 +13,9 @@ import json
 import sys
 import os
 import uuid
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from threading import Event
 import pytest
 
 # main.py が builelib/ 直下にあるため sys.path に追加
@@ -84,6 +87,73 @@ def test_root_returns_running_status():
     assert data["version"] == builelib.__version__
     assert "docs" in data
     assert app.version == builelib.__version__
+    assert data["calculation_limits"] == {"max_concurrent": 1, "max_waiting": 1, "queue_timeout_seconds": 30}
+
+
+@pytest.mark.parametrize("first_is_excel", [True, False])
+def test_excel_and_json_share_calculation_and_waiting_slots(monkeypatch, minimal_payload, first_is_excel):
+    first_started, release_first, second_waiting = Event(), Event(), Event()
+    calls = []
+    slot = main_module._calculation_slots
+
+    def acquire_slot(*, timeout):
+        if first_started.is_set():
+            second_waiting.set()
+        return slot.acquire(timeout=timeout)
+
+    class ObservedSlot:
+        acquire = staticmethod(acquire_slot)
+        release = staticmethod(slot.release)
+
+    def record(kind):
+        calls.append(kind)
+        if len(calls) == 1:
+            first_started.set()
+            assert release_first.wait(timeout=10)
+
+    def fake_json(_data):
+        record("json")
+        return {"result": {}, "errors": []}
+
+    monkeypatch.setattr(main_module, "_calculation_slots", ObservedSlot())
+    monkeypatch.setattr(main_module, "_resolve_calculation_file", Path)
+    monkeypatch.setattr(main_module, "calculate", lambda _file: record("excel"))
+    monkeypatch.setattr(main_module, "calculate_from_json", fake_json)
+
+    def request(is_excel):
+        with TestClient(app) as request_client:
+            if is_excel:
+                return request_client.get("/calculate", params={"file_name": "sample.xlsx"})
+            return request_client.post("/calculate", json=minimal_payload)
+
+    with ThreadPoolExecutor(max_workers=2) as workers:
+        first = workers.submit(request, first_is_excel)
+        try:
+            assert first_started.wait(timeout=5)
+            second = workers.submit(request, not first_is_excel)
+            assert second_waiting.wait(timeout=5)
+            busy = request(False)
+            assert busy.status_code == 503
+            assert busy.headers["retry-after"] == "30"
+            assert calls == ["excel" if first_is_excel else "json"]
+        finally:
+            release_first.set()
+        assert first.result(timeout=5).status_code == 200
+        assert second.result(timeout=5).status_code == 200
+    assert calls == (["excel", "json"] if first_is_excel else ["json", "excel"])
+
+
+def test_calculation_wait_expires_without_invoking_runner(monkeypatch, minimal_payload):
+    monkeypatch.setattr(main_module, "CALCULATION_QUEUE_TIMEOUT_SECONDS", 0)
+    executed = []
+    monkeypatch.setattr(main_module, "calculate_from_json",
+                        lambda _data: executed.append(True) or {"result": {}, "errors": []})
+    with main_module.calculation_slot():
+        response = client.post("/calculate", json=minimal_payload)
+        assert response.status_code == 503
+        assert executed == []
+    assert client.post("/calculate", json=minimal_payload).status_code == 200
+    assert executed == [True]
 
 
 # ================================================================

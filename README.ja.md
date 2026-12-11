@@ -136,6 +136,8 @@ print(output["errors"])
 uv run uvicorn main:app --reload --host 127.0.0.1 --port 8000
 ```
 
+Excel と JSON の `/calculate` は、同じ API プロセス内で実行枠 1 件を共有します。待機枠は 1 件、待ち時間は最大 30 秒です。枠が空かなければ HTTP 503 を返します。この上限をサーバー全体に適用するには、API を 1 プロセス・1 ワーカーで起動してください。付属の Dockerfile はこの設定で起動します。上限は `GET /` の `calculation_limits` で確認できます。
+
 起動後、次のURLでAPI仕様と対話型ドキュメントを確認できます。
 
 - Swagger UI: <http://127.0.0.1:8000/docs>
