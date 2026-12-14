@@ -205,6 +205,29 @@ def _is_sheet_header(value, *labels):
     return normalized in {" ".join(label.split()) for label in labels}
 
 
+def _duplicate_definition(sources, key, source, label):
+    """最初の定義位置を残し、同じ格納先への再定義を入力エラーにする。"""
+    if key in sources:
+        validation["error"].append(f"{source}: {label}が{sources[key]}の定義と重複しています。")
+        return True
+    sources[key] = source
+    return False
+
+
+def _named_columns(sheet, row, label, english_label):
+    """名称を横に並べる特殊入力シートから、最初の定義の列だけを返す。"""
+    columns = {}
+    sources = {}
+    field = label.replace("\n", "")
+    for column, name in enumerate(sheet.row_values(row)):
+        if name == "" or _is_sheet_header(name, label, field, english_label):
+            continue
+        source = f"{sheet.name} {xlrd.formula.colname(column)}{row + 1}"
+        if not _duplicate_definition(sources, name, source, f"{field}「{name}」"):
+            columns[name] = column
+    return columns
+
+
 # JSONキー名 → i18nカテゴリ のマッピング
 _FIELD_TO_CATEGORY: dict[str, str] = {
     "buildingType":                      "buildingType",
@@ -553,6 +576,8 @@ def make_jsondata_from_Ver2_sheet(inputfileName):
 
     # 入力シートの読み込み
     wb = xlrd.open_workbook(inputfileName)
+    # 特殊入力で追加する室用途・流量制御方式を他の入力ファイルに持ち越さない。
+    input_options = copy.deepcopy(get_input_options())
 
     # テンプレートjsonの読み込み
     with open( template_directory + 'template.json', 'r', encoding='utf-8') as f:
@@ -600,129 +625,135 @@ def make_jsondata_from_Ver2_sheet(inputfileName):
     sheet_SP_CM = _find_sp_sheet(wb, "SP-CM")
     if sheet_SP_CM is not None:
 
+        mode_sources = {}
         for i in range(10,sheet_SP_CM.nrows):
+            mode_id = sheet_SP_CM.cell_value(i, 0)
+            if mode_id and _duplicate_definition(
+                mode_sources, mode_id, f"{sheet_SP_CM.name} {i+1}行目", f"計算モード「{mode_id}」"
+            ):
+                continue
 
-            if sheet_SP_CM.cell_value(i, 0) == "SP-CM-1":
+            if mode_id == "SP-CM-1":
                 if sheet_SP_CM.cell_value(i, 2) != "" and isinstance(sheet_SP_CM.cell_value(i, 2), (int, float)):
                     data["CalculationMode"]["一次エネルギー換算係数"] = sheet_SP_CM.cell_value(i, 2)
                 else:
                     data["CalculationMode"]["一次エネルギー換算係数"] = 9760
 
-            elif sheet_SP_CM.cell_value(i, 0) == "SP-CM-2":
+            elif mode_id == "SP-CM-2":
                 if sheet_SP_CM.cell_value(i, 2) != "" and sheet_SP_CM.cell_value(i, 3) == "":
                     data["CalculationMode"]["空調と照明の連成計算"] = True
                 else:
                     data["CalculationMode"]["空調と照明の連成計算"] = False
                 
-            elif sheet_SP_CM.cell_value(i, 0) == "SP-CD":
+            elif mode_id == "SP-CD":
                 if sheet_SP_CM.cell_value(i, 2) != "" and sheet_SP_CM.cell_value(i, 3) == "":
                     data["CalculationMode"]["SP-CD 気象データ入力シート"] = True
                 else:
                     data["CalculationMode"]["SP-CD 気象データ入力シート"] = False
 
-            elif sheet_SP_CM.cell_value(i, 0) == "SP-RT-UC":
+            elif mode_id == "SP-RT-UC":
                 if sheet_SP_CM.cell_value(i, 2) != "" and sheet_SP_CM.cell_value(i, 3) == "":
                     data["CalculationMode"]["SP-RT-UC 室使用条件入力シート"] = True
                 else:
                     data["CalculationMode"]["SP-RT-UC 室使用条件入力シート"] = False
 
-            elif sheet_SP_CM.cell_value(i, 0) == "SP-RT-CP":
+            elif mode_id == "SP-RT-CP":
                 if sheet_SP_CM.cell_value(i, 2) != "" and sheet_SP_CM.cell_value(i, 3) == "":
                     data["CalculationMode"]["SP-RT-CP カレンダーパターン入力シート"] = True
                 else:
                     data["CalculationMode"]["SP-RT-CP カレンダーパターン入力シート"] = False
 
-            elif sheet_SP_CM.cell_value(i, 0) == "SP-RT-SD":
+            elif mode_id == "SP-RT-SD":
                 if sheet_SP_CM.cell_value(i, 2) != "" and sheet_SP_CM.cell_value(i, 3) == "":
                     data["CalculationMode"]["SP-RT-SD 室スケジュール入力シート"] = True
                 else:
                     data["CalculationMode"]["SP-RT-SD 室スケジュール入力シート"] = False
 
-            elif sheet_SP_CM.cell_value(i, 0) == "SP-AC-MD":
+            elif mode_id == "SP-AC-MD":
                 if sheet_SP_CM.cell_value(i, 2) != "" and sheet_SP_CM.cell_value(i, 3) == "":
                     data["CalculationMode"]["SP-AC-MD 空調モード入力シート"] = True
                 else:
                     data["CalculationMode"]["SP-AC-MD 空調モード入力シート"] = False
                 
-            elif sheet_SP_CM.cell_value(i, 0) == "SP-AC-ST":
+            elif mode_id == "SP-AC-ST":
                 if sheet_SP_CM.cell_value(i, 2) != "" and sheet_SP_CM.cell_value(i, 3) == "":
                     data["CalculationMode"]["SP-AC-ST 日射熱取得率（日別）入力シート"] = True
                 else:
                     data["CalculationMode"]["SP-AC-ST 日射熱取得率（日別）入力シート"] = False
 
-            elif sheet_SP_CM.cell_value(i, 0) == "SP-AC-RL":
+            elif mode_id == "SP-AC-RL":
                 if sheet_SP_CM.cell_value(i, 2) != "" and sheet_SP_CM.cell_value(i, 3) == "":
                     data["CalculationMode"]["SP-AC-RL 室負荷（日別）入力シート"] = True
                 else:
                     data["CalculationMode"]["SP-AC-RL 室負荷（日別）入力シート"] = False
 
-            elif sheet_SP_CM.cell_value(i, 0) == "SP-AC-AL":
+            elif mode_id == "SP-AC-AL":
                 if sheet_SP_CM.cell_value(i, 2) != "" and sheet_SP_CM.cell_value(i, 3) == "":
                     data["CalculationMode"]["SP-AC-AL 空調負荷（時刻別）入力シート"] = True
                 else:
                     data["CalculationMode"]["SP-AC-AL 空調負荷（時刻別）入力シート"] = False
 
-            elif sheet_SP_CM.cell_value(i, 0) == "SP-AC-HS":
+            elif mode_id == "SP-AC-HS":
                 if sheet_SP_CM.cell_value(i, 2) != "" and sheet_SP_CM.cell_value(i, 3) == "":
                     data["CalculationMode"]["SP-AC-HS 熱源機器特性入力シート"] = True
                 else:
                     data["CalculationMode"]["SP-AC-HS 熱源機器特性入力シート"] = False
 
-            elif sheet_SP_CM.cell_value(i, 0) == "SP-AC-WT":
+            elif mode_id == "SP-AC-WT":
                 if sheet_SP_CM.cell_value(i, 2) != "" and sheet_SP_CM.cell_value(i, 3) == "":
                     data["CalculationMode"]["SP-AC-WT 熱源送水温度（日別）入力シート"] = True
                 else:
                     data["CalculationMode"]["SP-AC-WT 熱源送水温度（日別）入力シート"] = False
 
-            elif sheet_SP_CM.cell_value(i, 0) == "SP-AC-CW":
+            elif mode_id == "SP-AC-CW":
                 if sheet_SP_CM.cell_value(i, 2) != "" and sheet_SP_CM.cell_value(i, 3) == "":
                     data["CalculationMode"]["SP-AC-CW 熱源冷却水温度（日別）入力シート"] = True
                 else:
                     data["CalculationMode"]["SP-AC-CW 熱源冷却水温度（日別）入力シート"] = False
 
-            elif sheet_SP_CM.cell_value(i, 0) == "SP-AC-FC":
+            elif mode_id == "SP-AC-FC":
                 if sheet_SP_CM.cell_value(i, 2) != "" and sheet_SP_CM.cell_value(i, 3) == "":
                     data["CalculationMode"]["SP-AC-FC 変風量・変流量制御特性入力シート"] = True
                 else:
                     data["CalculationMode"]["SP-AC-FC 変風量・変流量制御特性入力シート"] = False
 
-            elif sheet_SP_CM.cell_value(i, 0) == "SP-V-CL":
+            elif mode_id == "SP-V-CL":
                 if sheet_SP_CM.cell_value(i, 2) != "" and sheet_SP_CM.cell_value(i, 3) == "":
                     data["CalculationMode"]["SP-V-CL 換気制御効果率入力シート"] = True
                 else:
                     data["CalculationMode"]["SP-V-CL 換気制御効果率入力シート"] = False
 
-            elif sheet_SP_CM.cell_value(i, 0) == "SP-V-PR":
+            elif mode_id == "SP-V-PR":
                 if sheet_SP_CM.cell_value(i, 2) != "" and sheet_SP_CM.cell_value(i, 3) == "":
                     data["CalculationMode"]["SP-V-PR 換気代替空調機年間平均負荷率"] = True
                 else:
                     data["CalculationMode"]["SP-V-PR 換気代替空調機年間平均負荷率"] = False
 
-            elif sheet_SP_CM.cell_value(i, 0) == "SP-L-CL":
+            elif mode_id == "SP-L-CL":
                 if sheet_SP_CM.cell_value(i, 2) != "" and sheet_SP_CM.cell_value(i, 3) == "":
                     data["CalculationMode"]["SP-L-CL 照明制御効果率（時刻別）入力シート"] = True
                 else:
                     data["CalculationMode"]["SP-L-CL 照明制御効果率（時刻別）入力シート"] = False
 
-            elif sheet_SP_CM.cell_value(i, 0) == "SP-HW-WS":
+            elif mode_id == "SP-HW-WS":
                 if sheet_SP_CM.cell_value(i, 2) != "" and sheet_SP_CM.cell_value(i, 3) == "":
                     data["CalculationMode"]["SP-HW-WS 節湯器具入力シート"] = True
                 else:
                     data["CalculationMode"]["SP-HW-WS 節湯器具入力シート"] = False
 
-            elif sheet_SP_CM.cell_value(i, 0) == "SP-HW-IM":
+            elif mode_id == "SP-HW-IM":
                 if sheet_SP_CM.cell_value(i, 2) != "" and sheet_SP_CM.cell_value(i, 3) == "":
                     data["CalculationMode"]["SP-HW-IM 配管保温仕様入力シート"] = True
                 else:
                     data["CalculationMode"]["SP-HW-IM 配管保温仕様入力シート"] = False
 
-            elif sheet_SP_CM.cell_value(i, 0) == "SP-EV-CL":
+            elif mode_id == "SP-EV-CL":
                 if sheet_SP_CM.cell_value(i, 2) != "" and sheet_SP_CM.cell_value(i, 3) == "":
                     data["CalculationMode"]["SP-EV-CL 速度制御方式入力シート"] = True
                 else:
                     data["CalculationMode"]["SP-EV-CL 速度制御方式入力シート"] = False
 
-            elif sheet_SP_CM.cell_value(i, 0) == "SP-REF":
+            elif mode_id == "SP-REF":
                 if sheet_SP_CM.cell_value(i, 2) != "" and sheet_SP_CM.cell_value(i, 3) == "":
                     data["CalculationMode"]["SP-REF 基準値入力シート"] = True
                 else:
@@ -800,19 +831,9 @@ def make_jsondata_from_Ver2_sheet(inputfileName):
 
             data["SpecialInputData"]["calender"] = {}
 
-            # 入力されたカレンダーパターン名称を検索
-            calender_p_list = sheet_SP_RT_CP.row_values(4)
-
-            # 入力されている列について、名称と列数の対応関係を保存
-            calender_column_num = {}
-            for column_num in range(len(calender_p_list)):
-                name = calender_p_list[column_num]
-                if name != "" and not _is_sheet_header(
-                    name,
-                    "カレンダー\nパターン名称",
-                    "Calendar Pattern Name",
-                ):
-                    calender_column_num[name] = column_num
+            calender_column_num = _named_columns(
+                sheet_SP_RT_CP, 4, "カレンダー\nパターン名称", "Calendar Pattern Name"
+            )
 
             # データの読み込み
             for pattern_name in calender_column_num:
@@ -836,6 +857,7 @@ def make_jsondata_from_Ver2_sheet(inputfileName):
         try:
 
             data["SpecialInputData"]["room_schedule"] = {}
+            schedule_sources = {}
 
             for i in range(10,sheet_SP_RT_SD.nrows):
 
@@ -843,7 +865,12 @@ def make_jsondata_from_Ver2_sheet(inputfileName):
                 data_SP_RT_SD = sheet_SP_RT_SD.row_values(i)
 
                 if data_SP_RT_SD[0] != "":
-                    data["SpecialInputData"]["room_schedule"][data_SP_RT_SD[0]] = [float(x) for x in data_SP_RT_SD[1:25]]
+                    name = data_SP_RT_SD[0]
+                    if _duplicate_definition(
+                        schedule_sources, name, f"{sheet_SP_RT_SD.name} {i+1}行目", f"室スケジュール名称「{name}」"
+                    ):
+                        continue
+                    data["SpecialInputData"]["room_schedule"][name] = [float(x) for x in data_SP_RT_SD[1:25]]
             
         except Exception as e:
 
@@ -859,6 +886,7 @@ def make_jsondata_from_Ver2_sheet(inputfileName):
         try:
 
             data["SpecialInputData"]["room_usage_condition"] = {}
+            usage_sources = {}
 
             # デフォルトデータベースの読み込み
             with open(database_directory + "common_room_usage_schedule.json", 'r', encoding='utf-8') as f:
@@ -884,6 +912,13 @@ def make_jsondata_from_Ver2_sheet(inputfileName):
                         raise Exception ("建物用途が不正です")
                     elif building_type not in data["SpecialInputData"]["room_usage_condition"]:
                         data["SpecialInputData"]["room_usage_condition"][building_type] = {}
+
+                    # 標準値の変更は許可し、同一シート内の正規化後の組み合わせだけを照合する。
+                    if _duplicate_definition(
+                        usage_sources, (building_type, room_type_name), f"{sheet_SP_RT_UC.name} {i+1}行目",
+                        f"建物用途「{building_type}」と室用途「{room_type_name}」の組み合わせ",
+                    ):
+                        continue
 
                     # 様式のバリデーション用にデータベースを更新
                     input_options["室用途"][building_type].append(room_type_name)
@@ -1076,12 +1111,19 @@ def make_jsondata_from_Ver2_sheet(inputfileName):
         ref_name = ""
         operation_mode = ""
         curve_type = ""
+        curve_sources = {}
+        property_sources = {}
+        skip_curve = False
 
         # 行のループ（nrowsが10より小さいと空行列になる）
         for i in range(10,sheet_SP2.nrows):
 
             # シートから「行」の読み込み
             dataSP2 = sheet_SP2.row_values(i)
+            if not any(value != "" for value in dataSP2):
+                continue
+            dataSP2.extend([""] * (15 - len(dataSP2)))
+            source = f"{sheet_SP2.name} {i+1}行目"
 
             # 「熱源機種名称」が空白でなければ。
             if (dataSP2[0] != ""):
@@ -1124,54 +1166,47 @@ def make_jsondata_from_Ver2_sheet(inputfileName):
                 else:
                     raise Exception("予期せぬ選択肢です。")
 
-                data["SpecialInputData"]["heatsource_performance"][ref_name][operation_mode]["燃料種類"] = _norm(
-                    dataSP2[2], "ac_heat_source_fuel_type"
-                )
-                data["SpecialInputData"]["heatsource_performance"][ref_name][operation_mode]["熱源種類"] = _norm(
-                    dataSP2[3], "ac_heat_source_type"
-                )
-
             # 「特性の種類」が空白でなければ。
             if (dataSP2[4] != ""):
 
                 curve_type = _norm(dataSP2[4], "ac_heat_source_curve_type")
-
-                data["SpecialInputData"]["heatsource_performance"][ref_name][operation_mode][curve_type]=[
-                    {
-                        "下限": set_default(dataSP2[5], 0, "float"),
-                        "上限": set_default(dataSP2[6], 0, "float"),
-                        "冷却水温度下限": set_default(dataSP2[7], None, "float"),
-                        "冷却水温度上限": set_default(dataSP2[8], None, "float"),
-                        "係数": {
-                            "a4": set_default(dataSP2[9], 0, "float"),
-                            "a3": set_default(dataSP2[10], 0, "float"),
-                            "a2": set_default(dataSP2[11], 0, "float"),
-                            "a1": set_default(dataSP2[12], 0, "float"),
-                            "a0": set_default(dataSP2[13], 0, "float")
-                        },
-                        "基整促係数": set_default(dataSP2[14], 1.0, "float")
-                    }
-                ]
-
-            else:
-                
-                data["SpecialInputData"]["heatsource_performance"][ref_name][operation_mode][curve_type].append(
-                    {
-                        "下限": set_default(dataSP2[5], 0, "float"),
-                        "上限": set_default(dataSP2[6], 0, "float"),
-                        "冷却水温度下限": set_default(dataSP2[7], None, "float"),
-                        "冷却水温度上限": set_default(dataSP2[8], None, "float"),
-                        "係数": {
-                            "a4": set_default(dataSP2[9], 0, "float"),
-                            "a3": set_default(dataSP2[10], 0, "float"),
-                            "a2": set_default(dataSP2[11], 0, "float"),
-                            "a1": set_default(dataSP2[12], 0, "float"),
-                            "a0": set_default(dataSP2[13], 0, "float")
-                        },
-                        "基整促係数": set_default(dataSP2[14], 1.0, "float")
-                    }
+                skip_curve = _duplicate_definition(
+                    curve_sources, (ref_name, operation_mode, curve_type), source,
+                    f"熱源機種「{ref_name}」の{operation_mode}「{curve_type}」",
                 )
 
+            # E列が空の行は直前の曲線の区間。重複した曲線の続きも読み飛ばす。
+            if skip_curve:
+                continue
+            mode_data = data["SpecialInputData"]["heatsource_performance"][ref_name][operation_mode]
+            if dataSP2[1] != "":
+                # 同一機種・運転モードの別曲線では共通情報を再掲できるが、異なる値で上書きしない。
+                for field, value in (
+                    ("燃料種類", _norm(dataSP2[2], "ac_heat_source_fuel_type")),
+                    ("熱源種類", _norm(dataSP2[3], "ac_heat_source_type")),
+                ):
+                    if value == "" or value == mode_data[field]:
+                        continue
+                    if not _duplicate_definition(
+                        property_sources, (ref_name, operation_mode, field), source,
+                        f"熱源機種「{ref_name}」の{operation_mode}の{field}",
+                    ):
+                        mode_data[field] = value
+
+            mode_data.setdefault(curve_type, []).append({
+                "下限": set_default(dataSP2[5], 0, "float"),
+                "上限": set_default(dataSP2[6], 0, "float"),
+                "冷却水温度下限": set_default(dataSP2[7], None, "float"),
+                "冷却水温度上限": set_default(dataSP2[8], None, "float"),
+                "係数": {
+                    "a4": set_default(dataSP2[9], 0, "float"),
+                    "a3": set_default(dataSP2[10], 0, "float"),
+                    "a2": set_default(dataSP2[11], 0, "float"),
+                    "a1": set_default(dataSP2[12], 0, "float"),
+                    "a0": set_default(dataSP2[13], 0, "float")
+                },
+                "基整促係数": set_default(dataSP2[14], 1.0, "float")
+            })
 
     #----------------------------------
     # 様式SP-AC-FC 変風量・変流量制御特性入力シート の読み込み
@@ -1180,6 +1215,7 @@ def make_jsondata_from_Ver2_sheet(inputfileName):
     if data["CalculationMode"]["SP-AC-FC 変風量・変流量制御特性入力シート"] and sheet_SP1 is not None:
 
         data["SpecialInputData"]["flow_control"] = {}
+        control_sources = {}
 
         # 行のループ（nrowsが10より小さいと空行列になる）
         for i in range(10,sheet_SP1.nrows):
@@ -1188,6 +1224,11 @@ def make_jsondata_from_Ver2_sheet(inputfileName):
             dataSP1 = sheet_SP1.row_values(i)
 
             if dataSP1[0] != "":
+
+                if _duplicate_definition(
+                    control_sources, dataSP1[0], f"{sheet_SP1.name} {i+1}行目", f"制御方式名称「{dataSP1[0]}」"
+                ):
+                    continue
 
                 data["SpecialInputData"]["flow_control"][dataSP1[0]] = {
                     "Type": "任意評定",
@@ -3029,6 +3070,7 @@ def make_jsondata_from_Ver2_sheet(inputfileName):
     #----------------------------------
     # 様式3-1 換気対象室入力シート の読み込み
     #----------------------------------
+    ventilation_ref_sources = {}
     sheet_V1 = _find_form_sheet(wb, "F3-1")
     if sheet_V1 is not None and sheet_V1.nrows > 10:
         # Ver.3.11ではF列に設定欄が入り、換気種類と備考はH・I列に移った。
@@ -3090,10 +3132,10 @@ def make_jsondata_from_Ver2_sheet(inputfileName):
             unit_refs = data["VentilationRoom"][roomKey]["VentilationUnitRef"]
             if not is_reference:
                 unit_name = check_value(unit_name, f"{row_label}:「{name_label}」", True, None, "文字列")
-                if unit_name in unit_refs:
-                    validation["error"].append(
-                        f"様式3-1.換気対象室: 同一の室において「{name_label}」に重複があります（{i + 1}行目「{roomKey}」）。"
-                    )
+                if _duplicate_definition(
+                    ventilation_ref_sources, (roomKey, unit_name), f"{sheet_V1.name} {i+1}行目",
+                    f"換気対象室「{roomKey}」の{name_label}「{unit_name}」",
+                ):
                     continue
 
             unit_type = _norm(dataV[type_column], "vt_fan_type")
@@ -3117,6 +3159,8 @@ def make_jsondata_from_Ver2_sheet(inputfileName):
     #----------------------------------
     # 様式3-2 換気送風機入力シート の読み込み
     #----------------------------------
+    # 様式3-2と3-3は換気機器名称を共有する。自動採番する付属送風機も対象。
+    ventilation_sources = {}
     sheet_V2 = _find_form_sheet(wb, "F3-2")
     if sheet_V2 is not None:
         
@@ -3134,12 +3178,9 @@ def make_jsondata_from_Ver2_sheet(inputfileName):
 
                 unitKey = str(dataV[0])
 
-                if unitKey in data["VentilationUnit"]:
-
-                    validation["error"].append( "様式3-2.換気送風機:「①換気機器名称」に重複があります（"+ str(i+1) +"行目「"+ unitKey +"」）。") 
-
-                else:
-                
+                if not _duplicate_definition(
+                    ventilation_sources, unitKey, f"{sheet_V2.name} {i+1}行目", f"換気機器名称「{unitKey}」"
+                ):
                     data["VentilationUnit"][unitKey] = {
                         "Number": 1,
                         "FanAirVolume":
@@ -3174,6 +3215,7 @@ def make_jsondata_from_Ver2_sheet(inputfileName):
         # 初期化
         unitKey = None
         unitNum = 0
+        skip_unit = False
 
         # 行のループ
         for i in range(10,sheet_V3.nrows):
@@ -3189,6 +3231,15 @@ def make_jsondata_from_Ver2_sheet(inputfileName):
 
                 unitKey = check_value(dataV[0], "様式3-3.換気代替空調 "+ str(i+1) +"行目:「①換気機器名称」", True, None, "文字列", None, None, None)
                 unitNum = 0
+                skip_unit = _duplicate_definition(
+                    ventilation_sources, unitKey, f"{sheet_V3.name} {i+1}行目", f"換気機器名称「{unitKey}」"
+                )
+
+            if skip_unit:
+                continue
+            if unitKey is None and dataV[5] != "":
+                validation["error"].append(f"{sheet_V3.name} {i+1}行目: 換気機器名称を入力してください。")
+                continue
 
             # 送風機の種類
             if (dataV[5] != ""):
@@ -3196,7 +3247,12 @@ def make_jsondata_from_Ver2_sheet(inputfileName):
                 ventilation_type = check_value(_norm(dataV[5], "vt_fan_type"), "様式3-3.換気代替空調 "+ str(i+1) +"行目:「⑤送風機の種類」", True, None, "文字列", input_options["換気送風機の種類"], None, None)
 
                 if ventilation_type == "空調":
-                    
+                    if unitKey in data["VentilationUnit"]:
+                        skip_unit = _duplicate_definition(
+                            ventilation_sources, unitKey, f"{sheet_V3.name} {i+1}行目", f"換気機器名称「{unitKey}」"
+                        )
+                        continue
+
                     data["VentilationUnit"][unitKey] = {
                         "Number": 1,
                         "FanAirVolume":
@@ -3226,7 +3282,13 @@ def make_jsondata_from_Ver2_sheet(inputfileName):
 
                     unitNum += 1
 
-                    data["VentilationUnit"][unitKey + "_fan" + str(unitNum)] = {
+                    fan_key = f"{unitKey}_fan{unitNum}"
+                    if _duplicate_definition(
+                        ventilation_sources, fan_key, f"{sheet_V3.name} {i+1}行目", f"付属送風機名称「{fan_key}」"
+                    ):
+                        continue
+
+                    data["VentilationUnit"][fan_key] = {
                         "Number": 1,
                         "FanAirVolume":
                             check_value(dataV[6], "様式3-3.換気代替空調 "+ str(i+1) +"行目:「⑦設計風量」", True, None, "数値", None, 0, None),
@@ -3247,12 +3309,16 @@ def make_jsondata_from_Ver2_sheet(inputfileName):
                             check_value(dataV[11], "様式3-3.換気代替空調 "+ str(i+1) +"行目:「⑫備考」", False, "無", "文字列", None, None, None),
                     }
 
-                    for room_name in data["VentilationRoom"]:
-                        if unitKey in data["VentilationRoom"][room_name]["VentilationUnitRef"]:
-                            data["VentilationRoom"][room_name]["VentilationUnitRef"][unitKey + "_fan" + str(unitNum)] = {
-                                "UnitType": ventilation_type,
-                                "Info": ""
-                        }
+                    for room_name, room in data["VentilationRoom"].items():
+                        refs = room["VentilationUnitRef"]
+                        if unitKey not in refs:
+                            continue
+                        if _duplicate_definition(
+                            ventilation_ref_sources, (room_name, fan_key), f"{sheet_V3.name} {i+1}行目",
+                            f"換気対象室「{room_name}」の付属送風機名称「{fan_key}」",
+                        ):
+                            continue
+                        refs[fan_key] = {"UnitType": ventilation_type, "Info": ""}
 
     ## Varidation（換気）
     for room_name in data["VentilationRoom"]:
@@ -3681,7 +3747,7 @@ def make_jsondata_from_Ver2_sheet(inputfileName):
 
                 if dataPV[0] in data["PhotovoltaicSystems"]:
 
-                    validation["error"].append( "様式7-1.太陽光発電:「①太陽光発電システム名称」に重複があります（"+ str(i+1) +"行目「"+ dataPV[0] +"」）。")
+                    validation["error"].append( "様式7-1.太陽光発電:「①太陽光発電システム名称」に重複があります（"+ str(i+1) +"行目「"+ str(dataPV[0]) +"」）。")
 
                 else:
 
@@ -3725,7 +3791,7 @@ def make_jsondata_from_Ver2_sheet(inputfileName):
                 # 重複チェック
                 if dataCG[0] in data["CogenerationSystems"]:
 
-                    validation["error"].append( "様式7-3.コジェネ:「①コージェネレーション設備名称」に重複があります（"+ str(i+1) +"行目「"+ dataCG[0] +"」）。")
+                    validation["error"].append( "様式7-3.コジェネ:「①コージェネレーション設備名称」に重複があります（"+ str(i+1) +"行目「"+ str(dataCG[0]) +"」）。")
 
                 else:
 
@@ -3822,20 +3888,10 @@ def make_jsondata_from_Ver2_sheet(inputfileName):
 
             data["SpecialInputData"]["heatsource_chilled_water_temp"] = {}
 
-            # 入力されたカレンダーパターン名称を検索
-            ref_name_list = sheet_SP_AC_CW.row_values(7)
+            ref_column_num = _named_columns(
+                sheet_SP_AC_CW, 7, "熱源群名称", "Heat Source Group Name"
+            )
 
-            # 入力されている列について、名称と列数の対応関係を保存
-            ref_column_num = {}
-            for column_num in range(len(ref_name_list)):
-                ref_name = ref_name_list[column_num]
-                if ref_name != "" and not _is_sheet_header(
-                    ref_name,
-                    "熱源群名称",
-                    "Heat Source Group Name",
-                ):
-                    ref_column_num[ref_name] = column_num
-            
             # データの読み込み
             for ref_name in ref_column_num:
                 dataSP_AC_CW = []
@@ -3857,20 +3913,10 @@ def make_jsondata_from_Ver2_sheet(inputfileName):
 
             data["SpecialInputData"]["heatsource_supply_water_temp"] = {}
 
-            # 入力されたカレンダーパターン名称を検索
-            ref_name_list = sheet_SP_AC_WT.row_values(7)
+            ref_column_num = _named_columns(
+                sheet_SP_AC_WT, 7, "熱源群名称", "Heat Source Group Name"
+            )
 
-            # 入力されている列について、名称と列数の対応関係を保存
-            ref_column_num = {}
-            for column_num in range(len(ref_name_list)):
-                ref_name = ref_name_list[column_num]
-                if ref_name != "" and not _is_sheet_header(
-                    ref_name,
-                    "熱源群名称",
-                    "Heat Source Group Name",
-                ):
-                    ref_column_num[ref_name] = column_num
-            
             # データの読み込み
             for ref_name in ref_column_num:
                 dataSP_AC_WT = []
@@ -3892,20 +3938,10 @@ def make_jsondata_from_Ver2_sheet(inputfileName):
 
             data["SpecialInputData"]["Qahu"] = {}
 
-            # 入力された空調機群名称を検索
-            ahu_name_list = sheet_SP_AC_AL.row_values(4)
+            ahu_column_num = _named_columns(
+                sheet_SP_AC_AL, 4, "空調機群名称", "Air-Conditioning Unit Group Name"
+            )
 
-            # 入力されている列について、名称と列数の対応関係を保存
-            ahu_column_num = {}
-            for column_num in range(len(ahu_name_list)):
-                ahu_name = ahu_name_list[column_num]
-                if ahu_name != "" and not _is_sheet_header(
-                    ahu_name,
-                    "空調機群名称",
-                    "Air-Conditioning Unit Group Name",
-                ):
-                    ahu_column_num[ahu_name] = column_num
-            
             # データの読み込み
             for ahu_name in ahu_column_num:
                 dataSP_AC_AL = []
@@ -3927,22 +3963,10 @@ def make_jsondata_from_Ver2_sheet(inputfileName):
 
             data["SpecialInputData"]["HoaDaily_delta"] = {}
 
-            # 入力された空調機群名称を検索
-            ahu_name_list = sheet_SP_AC_OA.row_values(7)
+            ahu_column_num = _named_columns(
+                sheet_SP_AC_OA, 7, "空調機群名称", "Air-Conditioning Unit Group Name"
+            )
 
-            print()
-
-            # 入力されている列について、名称と列数の対応関係を保存
-            ahu_column_num = {}
-            for column_num in range(len(ahu_name_list)):
-                ahu_name = ahu_name_list[column_num]
-                if ahu_name != "" and not _is_sheet_header(
-                    ahu_name,
-                    "空調機群名称",
-                    "Air-Conditioning Unit Group Name",
-                ):
-                    ahu_column_num[ahu_name] = column_num
-            
             # データの読み込み
             for ahu_name in ahu_column_num:
                 dataSP_AC_OA = []
@@ -3964,13 +3988,14 @@ def make_jsondata_from_Ver2_sheet(inputfileName):
 
             data["SpecialInputData"]["Qroom"] = {}
 
-            # 入力されたカレンダーパターン名称を検索
+            # 階・空調ゾーン名称・室負荷の種類を検索
             floor_list = sheet_SP_AC_RL.row_values(7)
             room_list  = sheet_SP_AC_RL.row_values(8)
             type_list  = sheet_SP_AC_RL.row_values(9)
 
             # 入力されている列について、室名称と列数の対応関係を保存
             room_column_num = {}
+            load_sources = {}
             for column_num in range(len(room_list)):
 
                 if (
@@ -3993,11 +4018,14 @@ def make_jsondata_from_Ver2_sheet(inputfileName):
                     # 階と室名をkeyとする
                     roomKey = str(floor_list[column_num]) + '_' + str(room_list[column_num])
 
-                    if roomKey not in room_column_num:
-                        room_column_num[roomKey] = {}
-                        room_column_num[roomKey][type_list[column_num]] = column_num
-                    else:
-                        room_column_num[roomKey][type_list[column_num]] = column_num
+                    load_type = type_list[column_num]
+                    column = xlrd.formula.colname(column_num)
+                    if _duplicate_definition(
+                        load_sources, (roomKey, load_type), f"{sheet_SP_AC_RL.name} {column}8:{column}10",
+                        f"空調ゾーン「{roomKey}」と室負荷の種類「{load_type}」の組み合わせ",
+                    ):
+                        continue
+                    room_column_num.setdefault(roomKey, {})[load_type] = column_num
 
             for roomKey in room_column_num:
                 for load_type in room_column_num[roomKey]:
@@ -4026,19 +4054,9 @@ def make_jsondata_from_Ver2_sheet(inputfileName):
 
             data["SpecialInputData"]["window_Ivalue"] = {}
 
-            # 入力されたカレンダーパターン名称を検索
-            window_name_list = sheet_SP_AC_ST.row_values(4)
-
-            # 入力されている列について、名称と列数の対応関係を保存
-            window_column_num = {}
-            for column_num in range(len(window_name_list)):
-                window_name = window_name_list[column_num]
-                if window_name != "" and not _is_sheet_header(
-                    window_name,
-                    "開口部名称",
-                    "Opening Name",
-                ):
-                    window_column_num[window_name] = column_num
+            window_column_num = _named_columns(
+                sheet_SP_AC_ST, 4, "開口部名称", "Opening Name"
+            )
 
             # データの読み込み
             for window_name in window_column_num:
