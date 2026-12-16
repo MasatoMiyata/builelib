@@ -1,5 +1,17 @@
 # 更新履歴 / Changelog
 
+## Ver.2.3.7（2026.12）
+
+### 不具合修正・入力検証の改善
+
+- SPシートで同じ室使用条件やスケジュールなどを重複して定義した場合、入力エラーとして重複箇所を表示するようにしました。
+- 英語版において、ホテル等・病院等の廊下、ロビー、共用部の便所、喫煙室と、ホテル等のフロント、事務室について、日中・終日のいずれを選んでも入力エラーになる不具合を修正しました。
+
+### Bug fixes and input validation improvements
+
+- Builelib now reports duplicate definitions in SP sheets as input errors and shows both locations. This includes duplicate room usage conditions and schedules.
+- Fixed a validation error in the English version that occurred when selecting either the daytime or 24-hour option. This affected corridors, lobbies, common restrooms, and smoking rooms in hotels and hospitals, as well as front desks and offices in hotels.
+
 ## Ver.2.3.6（2026.12）
 
 ### 機能追加・変更
