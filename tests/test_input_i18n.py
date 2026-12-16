@@ -1,9 +1,11 @@
 import pytest
 
+from builelib import database_loader
 from builelib.input.make_inputdata import (
     _is_sheet_header,
     _norm,
     _norm_roomtype,
+    get_input_options,
     normalize_input,
 )
 
@@ -136,6 +138,14 @@ def test_custom_room_type_name_only_normalizes_known_presets(value, expected):
 
 def test_school_dormitory_room_uses_registered_room_type():
     assert _norm_roomtype("Dormitory room", "学校等") == "宿直室"
+
+
+def test_english_room_types_resolve_to_registered_names():
+    options = get_input_options()["室用途"]
+    for building, translations in database_loader.load_translations("en")["roomType"].items():
+        for japanese, english in translations.items():
+            assert japanese in options[building], (building, english, japanese)
+            assert _norm_roomtype(english, building) == japanese
 
 
 def test_normalize_input_translates_air_conditioning_hours():
