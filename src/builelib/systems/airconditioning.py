@@ -2873,7 +2873,6 @@ def calc_energy(inputdata, debug = False, output_dir = "", db = None):
                             tmpL = aveL[iL]
 
                         # VWVの効果率曲線(1番目の特性を代表して使う)
-                        PUMPvwvfac = np.ones(divL)
                         if aveL[iL] > 1.0:
                             PUMPvwvfac[iL] = 1.2
                         else:
@@ -2886,7 +2885,7 @@ def calc_energy(inputdata, debug = False, output_dir = "", db = None):
 
                 else: # 全台VWVでなければ、定流量とみなす。
                     PUMPvwvfac = np.ones(divL)
-                    PUMPvwvfac[divL] = 1.2
+                    PUMPvwvfac[-1] = 1.2
 
 
                 # 消費電力（部分負荷特性×定格消費電力）[kW]
