@@ -1005,9 +1005,10 @@ def calc_energy(inputdata, debug = False, output_dir = "", db = None):
 
 
                         elif wall_configure["WallType"] == "日の当たらない外壁":
-
-                            ## ③ 夜間放射による熱取得（マイナス）
-                            Qwind_N = Qwind_N - window_configure["UA_window"] * 0.9 * 0.04 * solor_radiation["夜間"]["水平"]
+                            # 常時日陰でも温度差による貫流と面の向きに応じた夜間放射は残す。
+                            Qwind_T += window_configure["UA_window"] * (Toa_ave - TroomSP) * 24
+                            plane = "水平" if wall_configure["Direction"] in ("水平（上）", "水平（下）") else "垂直"
+                            Qwind_N -= window_configure["UA_window"] * 0.9 * 0.04 * solor_radiation["夜間"][plane]
 
 
 

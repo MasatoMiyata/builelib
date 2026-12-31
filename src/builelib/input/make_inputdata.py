@@ -189,6 +189,27 @@ def _norm(value, category):
     return _INPUT_VALUE_ALIASES.get(category, {}).get(normalized, normalized)
 
 
+def _envelope_orientation(value, row):
+    """様式2-4の方位を、JSONの面の向きと接地判定前の壁種に分ける。"""
+    label = _norm(str(value), "common_orientation")
+    # WEBPROの従来表記は新規入力の選択肢には出さない。
+    if label in ("水平", "日陰"):
+        direction = "水平（上）" if label == "水平" else "水平（下）"
+        validation["warning"].append(
+            f"様式2-4.外皮 {row}行目: 方位「{label}」を「{direction}」に置き換えました。"
+        )
+        label = direction
+    label = check_value(label, f"様式2-4.外皮 {row}行目:「②方位」", True, None,
+                        "文字列", input_options["方位"], None, None)
+    if label == "水平（上・日陰）":
+        return "水平（上）", "日の当たらない外壁"
+    if label == "水平（下）":
+        return label, "日の当たらない外壁"
+    if label and label.endswith("（日陰）"):
+        return label.removesuffix("（日陰）"), "日の当たらない外壁"
+    return label, "日の当たる外壁"
+
+
 def _norm_roomtype(rt_raw, bt_ja):
     """室用途の英語値を日本語DBキーに変換する（buildingType の日本語キーが必要）"""
     if not isinstance(rt_raw, str) or rt_raw == "":
@@ -1876,18 +1897,7 @@ def make_jsondata_from_Ver2_sheet(inputfileName):
 
                 else:
 
-                    # 外壁の種類の判定（Ver.2のみ）
-                    dataBE1[2] = _norm(str(dataBE1[2]), "common_orientation")
-                    if str(dataBE1[2]) == "日陰":
-                        dataBE1[2] = "北"
-                        wallType = "日の当たらない外壁"
-                        validation["warning"].append( "様式2-4.外皮 "+ str(i+1) +"行目: 方位「日陰」を「北（日の当たらない外壁）」に置き換えました。")
-                    elif str(dataBE1[2]) == "水平":
-                        dataBE1[2] = "水平（下）"
-                        wallType = "日の当たる外壁"
-                        validation["warning"].append( "様式2-4.外皮 "+ str(i+1) +"行目: 方位「水平」を「水平（下）」に置き換えました。")
-                    else:
-                        wallType = "日の当たる外壁"
+                    direction, wallType = _envelope_orientation(dataBE1[2], i + 1)
 
                     # 日よけ効果係数
                     if dataBE1[3] != "" and dataBE1[4] != "":
@@ -1918,8 +1928,7 @@ def make_jsondata_from_Ver2_sheet(inputfileName):
                             "isAirconditioned": "有",
                             "WallList": [
                                 {
-                                    "Direction":
-                                        check_value(_norm(dataBE1[2], "common_orientation"), "様式2-4.外皮 "+ str(i+1) +"行目:「②方位」", True, None, "文字列", input_options["方位"], None, None),
+                                    "Direction": direction,
                                     "EnvelopeArea":
                                         check_value(dataBE1[6], "様式2-4.外皮 "+ str(i+1) +"行目:「⑤外皮面積（窓含）」", True, None, "数値", None, 0, None),
                                     "EnvelopeWidth": None,
@@ -1927,8 +1936,7 @@ def make_jsondata_from_Ver2_sheet(inputfileName):
                                     "WallSpec":
                                         envelope_name(dataBE1[5], "様式2-4.外皮 "+ str(i+1) +"行目:「④外壁名称」", data["WallConfigure"], True),
                                     "WallType": wallType,
-                                    # 接地壁判定で WallType が後から上書きされても、
-                                    # 入力時の「日陰」を表示用途で識別できるよう保持する。
+                                    # 接地壁への上書き後も方位欄で指定された日射の有無を保持する。
                                     "OriginalWallType": wallType,
                                     "WindowList":[
                                         {
@@ -2004,18 +2012,7 @@ def make_jsondata_from_Ver2_sheet(inputfileName):
 
                 elif roomKey in data["EnvelopeSet"]: # 方位が空白ではない場合。
 
-                    # 外壁の種類の判定（Ver.2のみ）
-                    dataBE1[2] = _norm(str(dataBE1[2]), "common_orientation")
-                    if str(dataBE1[2]) == "日陰":
-                        dataBE1[2] = "北"
-                        wallType = "日の当たらない外壁"
-                        validation["warning"].append( "様式2-4.外皮 "+ str(i+1) +"行目: 方位「日陰」を「北（日の当たらない外壁）」に置き換えました。")
-                    elif str(dataBE1[2]) == "水平":
-                        dataBE1[2] = "水平（下）"
-                        wallType = "日の当たる外壁"
-                        validation["warning"].append( "様式2-4.外皮 "+ str(i+1) +"行目: 方位「水平」を「水平（下）」に置き換えました。")
-                    else:
-                        wallType = "日の当たる外壁"
+                    direction, wallType = _envelope_orientation(dataBE1[2], i + 1)
 
                     # 日よけ効果係数
                     if dataBE1[3] != "" and dataBE1[4] != "":
@@ -2044,8 +2041,7 @@ def make_jsondata_from_Ver2_sheet(inputfileName):
 
                     data["EnvelopeSet"][roomKey]["WallList"].append(
                         {
-                            "Direction":
-                                check_value(_norm(dataBE1[2], "common_orientation"), "様式2-4.外皮 "+ str(i+1) +"行目:「②方位」", True, None, "文字列", input_options["方位"], None, None),
+                            "Direction": direction,
                             "EnvelopeArea":
                                 check_value(dataBE1[6], "様式2-4.外皮 "+ str(i+1) +"行目:「⑤外皮面積（窓含）」", True, None, "数値", None, 0, None),
                             "EnvelopeWidth": None,
@@ -2053,8 +2049,7 @@ def make_jsondata_from_Ver2_sheet(inputfileName):
                             "WallSpec":
                                 envelope_name(dataBE1[5], "様式2-4.外皮 "+ str(i+1) +"行目:「④外壁名称」", data["WallConfigure"], True),
                             "WallType": wallType,
-                            # 接地壁判定で WallType が後から上書きされても、
-                            # 入力時の「日陰」を表示用途で識別できるよう保持する。
+                            # 接地壁への上書き後も方位欄で指定された日射の有無を保持する。
                             "OriginalWallType": wallType,
                             "WindowList":[
                                 {

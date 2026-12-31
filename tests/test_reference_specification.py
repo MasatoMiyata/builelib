@@ -799,6 +799,12 @@ def _run_reference_case(case):
     prepared, validation = prepare_input_data(raw, excel_validation, from_excel=True)
     assert validation["error"] == [], validation["error"]
     assert "ReferenceSpecificationRequests" not in prepared
+    # 両例の1階の旧「日陰」は下向き。地域6の事務室の水平面用U値を使う。
+    for zone_name in ("1F_事務室1", "1F_事務室2"):
+        walls = prepared["EnvelopeSet"][zone_name]["WallList"]
+        floor, = (wall for wall in walls if wall["Direction"] == "水平（下）")
+        assert floor["WallType"] == "日の当たらない外壁"
+        assert prepared["WallConfigure"][floor["WallSpec"]]["Uvalue"] == 0.53
     ac_snapshot = _case_ac_snapshot(prepared)
 
     calculation = calculate_from_json(prepared)

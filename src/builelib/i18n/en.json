@@ -271,18 +271,27 @@
     },
 
     "common_orientation": {
-        "北":       "North",
-        "北東":     "Northeast",
-        "東":       "East",
-        "南東":     "Southeast",
-        "南":       "South",
-        "南西":     "Southwest",
-        "西":       "West",
-        "北西":     "Northwest",
-        "水平":     "Horizontal",
+        "北": "North",
+        "北東": "Northeast",
+        "東": "East",
+        "南東": "Southeast",
+        "南": "South",
+        "南西": "Southwest",
+        "西": "West",
+        "北西": "Northwest",
         "水平（上）": "Horizontal (top)",
         "水平（下）": "Horizontal (bottom)",
-        "日陰":     "Shaded"
+        "北（日陰）": "North (shaded)",
+        "北東（日陰）": "Northeast (shaded)",
+        "東（日陰）": "East (shaded)",
+        "南東（日陰）": "Southeast (shaded)",
+        "南（日陰）": "South (shaded)",
+        "南西（日陰）": "Southwest (shaded)",
+        "西（日陰）": "West (shaded)",
+        "北西（日陰）": "Northwest (shaded)",
+        "水平（上・日陰）": "Horizontal (top, shaded)",
+        "水平": "Horizontal",
+        "日陰": "Shaded"
     },
 
     "common_structure_type": {

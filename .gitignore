@@ -62,3 +62,8 @@ test_docker.sh
 .coverage.*
 htmlcov/
 coverage.xml
+
+# ===========================
+# AIエージェント
+# ===========================
+AGENTS.md

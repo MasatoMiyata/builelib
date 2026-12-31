@@ -44,7 +44,7 @@ def test_parse_input_sheet_returns_in_memory_result(tmp_path, trimmed_sheet_name
     assert result.data["AirHandlingSystem"]["FCU1-1"]["Pump_cooling"] == "CHP2"
     assert result.data["AirHandlingSystem"]["FCU1-1"]["HeatSource_cooling"] == "AR1"
     lobby_shaded_wall = result.data["EnvelopeSet"]["1F_ロビー"]["WallList"][1]
-    assert lobby_shaded_wall["Direction"] == "北"
+    assert lobby_shaded_wall["Direction"] == "水平（下）"
     assert lobby_shaded_wall["WallType"] == "地盤に接する外壁"
     assert lobby_shaded_wall["OriginalWallType"] == "日の当たらない外壁"
 
